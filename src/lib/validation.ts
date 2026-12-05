@@ -131,6 +131,10 @@ export const settingsSchema = z.object({
   location: z.string().trim().max(200),
   outcallFeeKes: z.coerce.number().int().min(0).max(1_000_000),
   mpesaNumber: z.string().trim().max(40),
+  tillNumber: z
+    .string()
+    .trim()
+    .regex(/^\d{0,10}$/, "Till number: digits only"),
   depositPercent: z.coerce.number().int().min(0).max(100),
 });
 

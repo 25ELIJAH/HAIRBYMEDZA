@@ -51,7 +51,7 @@ export default function MonthCalendar({
     });
 
   return (
-    <div className="rounded-xl border border-gray-200 bg-white p-4">
+    <div className="bg-white p-1">
       <div className="mb-3 flex items-center justify-between">
         <button
           type="button"

@@ -339,6 +339,7 @@ export async function saveSettings(
     location: formData.get("location"),
     outcallFeeKes: formData.get("outcallFeeKes"),
     mpesaNumber: formData.get("mpesaNumber") ?? "",
+    tillNumber: formData.get("tillNumber") ?? "",
     depositPercent: formData.get("depositPercent") ?? 100, // full payment
   });
   if (!parsed.success) {

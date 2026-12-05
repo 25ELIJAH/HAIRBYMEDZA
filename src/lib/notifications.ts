@@ -38,7 +38,7 @@ async function log(channel: string, recipient: string, body: string, subject?: s
 
 // Sends an email to the owner inbox through Web3Forms.
 async function emailOwner(subject: string, body: string) {
-  // The actual email is delivered from the browser (see BookingWizard), because
+  // The actual email is delivered from the browser (see BookingStudio), because
   // Web3Forms' free plan only allows client side submissions. Here we just keep
   // a record of what was sent so nothing is lost.
   const owner = process.env.OWNER_EMAIL || "owner";

@@ -23,6 +23,41 @@ Until IntaSend or Paystack keys are added, the site keeps the manual option:
 
 ---
 
+## Pay straight into your Till (M-Pesa Daraja)
+
+This is the best option once you have a **Lipa na M-Pesa Till**. The prompt on
+the client's phone comes from Safaricom itself and the money goes **directly
+into your Till**: no middleman wallet, no withdrawals.
+
+1. Create an account at <https://developer.safaricom.co.ke> and create an app
+   with **M-Pesa Express** (sandbox first).
+2. Ask Safaricom (M-PESA business support, or your account manager) to enable
+   **M-Pesa Express (STK Push) for your Till** in production. They give you:
+   - the **shortcode** to use (for a till this is usually the store / head
+     office number, not the till number itself),
+   - the **passkey**.
+3. In Vercel → Settings → Environment Variables add:
+   ```
+   MPESA_CONSUMER_KEY=…            (from your Daraja app)
+   MPESA_CONSUMER_SECRET=…
+   MPESA_SHORTCODE=…               (store / head office number)
+   MPESA_TILL_NUMBER=…             (the till the money goes to)
+   MPESA_PASSKEY=…
+   MPESA_ENV=production            (leave as sandbox while testing)
+   MPESA_CALLBACK_TOKEN=…          (any long random text)
+   NEXT_PUBLIC_SITE_URL=https://<your-domain>
+   ```
+4. Redeploy. **Admin → Hours & settings → Online payments** should say
+   *M-Pesa is on*. Book a test appointment and pay.
+5. Also enter the till in **Admin → Hours & settings → Business details →
+   M-Pesa Till number**: clients see it for manual *Buy Goods* payments.
+
+When Daraja is set up it is used instead of IntaSend or Paystack. Safaricom
+posts each result to `/api/payments/mpesa/callback` (protected by the
+callback token); if that is slow, the site also asks Safaricom directly.
+
+---
+
 ## Choose a provider
 
 | | **IntaSend** (recommended, quicker to start) | **Paystack** |

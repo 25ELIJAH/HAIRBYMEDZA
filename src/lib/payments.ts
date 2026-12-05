@@ -1,5 +1,7 @@
-// Ties online payments to appointments. Two providers are supported:
-//   • IntaSend (preferred when its keys are set): M-Pesa prompt, no Paybill needed.
+// Ties online payments to appointments. Three providers are supported, used in
+// this order of preference when their keys are set:
+//   • M-Pesa Daraja (Safaricom): prompt paid straight into the salon's Till.
+//   • IntaSend: M-Pesa prompt, no Paybill or Till needed.
 //   • Paystack: M-Pesa prompt plus card checkout.
 // Amounts are always decided here on the server from the booking's price,
 // never sent by the browser.
@@ -16,6 +18,14 @@ import {
   type PaystackState,
 } from "./paystack";
 import { intasendEnabled, intasendMode, intasendStatus, intasendStkPush } from "./intasend";
+import {
+  darajaEnabled,
+  darajaMode,
+  darajaQuery,
+  darajaStkPush,
+  darajaTill,
+  type DarajaCallback,
+} from "./daraja";
 import { paystackMode } from "./paystack";
 import { normalizeKePhone } from "./phone";
 
@@ -26,10 +36,11 @@ type FinalState = Exclude<PaystackState, "PENDING">;
 // expired (the M-Pesa PIN screen itself closes after about a minute).
 const PENDING_TIMEOUT_MS = 3 * 60_000;
 
-export type Provider = "INTASEND" | "PAYSTACK";
+export type Provider = "DARAJA" | "INTASEND" | "PAYSTACK";
 
-/** The provider in use: IntaSend if configured, otherwise Paystack, otherwise none. */
+/** The provider in use: Daraja, then IntaSend, then Paystack, else none. */
 export function activeProvider(): Provider | null {
+  if (darajaEnabled()) return "DARAJA";
   if (intasendEnabled()) return "INTASEND";
   if (paystackEnabled()) return "PAYSTACK";
   return null;
@@ -46,9 +57,15 @@ export function cardPaymentsEnabled(): boolean {
 
 export function providerInfo(): { name: string; mode: "test" | "live" } | null {
   const p = activeProvider();
+  if (p === "DARAJA") return { name: "M-Pesa", mode: darajaMode() };
   if (p === "INTASEND") return { name: "IntaSend", mode: intasendMode() };
   if (p === "PAYSTACK") return { name: "Paystack", mode: paystackMode() };
   return null;
+}
+
+/** The Till the online M-Pesa prompt pays into, when Daraja is in use. */
+export function onlineTill(): string {
+  return activeProvider() === "DARAJA" ? darajaTill() : "";
 }
 
 // Clients pay the full price (no deposit): whatever is still owed.
@@ -123,6 +140,24 @@ export async function startMpesaPayment(opts: {
       initiatedBy: opts.initiatedBy,
     },
   });
+
+  if (provider === "DARAJA") {
+    const r = await darajaStkPush({ amountKes: amount, phone, accountRef: `MEDZA${appt.id.slice(-6)}` });
+    if (!r.ok) {
+      await prisma.payment.update({
+        where: { id: payment.id },
+        data: { status: "FAILED", resultDesc: r.error.slice(0, 250) },
+      });
+      return r;
+    }
+    await prisma.payment.update({ where: { id: payment.id }, data: { providerTxnId: r.checkoutRequestId } });
+    return {
+      ok: true,
+      paymentId: payment.id,
+      amount,
+      message: "Check your phone and enter your M-Pesa PIN.",
+    };
+  }
 
   if (provider === "INTASEND") {
     const r = await intasendStkPush({
@@ -317,9 +352,37 @@ export async function syncWithIntasend(reference: string, invoiceId: string): Pr
   });
 }
 
+/** Asks Safaricom about a prompt and records the outcome if final. */
+export async function syncWithDaraja(reference: string, checkoutRequestId: string): Promise<void> {
+  const v = await darajaQuery(checkoutRequestId);
+  if (!v || v.state === "PENDING") return;
+  // The query does not return the receipt code; the callback fills it in.
+  await applyPaymentResult(reference, { state: v.state, resultDesc: v.message, providerTxnId: checkoutRequestId });
+}
+
+/** Records Safaricom's callback for a prompt (amount and receipt included). */
+export async function applyDarajaCallback(cb: DarajaCallback): Promise<boolean> {
+  const payment = await prisma.payment.findFirst({
+    where: { provider: "DARAJA", providerTxnId: cb.checkoutRequestId },
+  });
+  if (!payment || cb.state === "PENDING") return false;
+  await applyPaymentResult(payment.reference, {
+    state: cb.state,
+    resultDesc: cb.message,
+    receiptNumber: cb.receipt,
+    providerTxnId: cb.checkoutRequestId,
+    paidAmountKes: cb.state === "SUCCESS" ? cb.amountKes : null,
+  });
+  return true;
+}
+
 /** Checks a payment with whichever provider handled it. */
 export async function syncPayment(p: { reference: string; provider: string; providerTxnId: string | null }) {
   if (p.provider === "MANUAL") return; // recorded by hand, nothing to check
+  if (p.provider === "DARAJA") {
+    if (p.providerTxnId) await syncWithDaraja(p.reference, p.providerTxnId);
+    return;
+  }
   if (p.provider === "INTASEND") {
     if (p.providerTxnId) await syncWithIntasend(p.reference, p.providerTxnId);
     return;

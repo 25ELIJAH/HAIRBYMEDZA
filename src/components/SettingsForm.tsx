@@ -12,6 +12,7 @@ interface SettingsValues {
   location: string;
   outcallFeeKes: number;
   mpesaNumber: string;
+  tillNumber: string;
   depositPercent: number;
 }
 
@@ -58,6 +59,16 @@ export default function SettingsForm({ settings }: { settings: SettingsValues })
       <label className="block">
         <span className="label">M-Pesa number (for payments)</span>
         <input name="mpesaNumber" defaultValue={settings.mpesaNumber} className="input" placeholder="07XX XXX XXX" />
+      </label>
+      <label className="block">
+        <span className="label">M-Pesa Till number (Buy Goods)</span>
+        <input
+          name="tillNumber"
+          inputMode="numeric"
+          defaultValue={settings.tillNumber}
+          className="input"
+          placeholder="e.g. 5123456"
+        />
       </label>
       <label className="block sm:col-span-2">
         <span className="label">Location / address</span>
