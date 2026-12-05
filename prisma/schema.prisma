@@ -160,5 +160,6 @@ model Settings {
   outcallFeeKes   Int    @default(500)
   theme           String @default("purple") // fixed royal theme (kept for compatibility)
   mpesaNumber     String @default("0701508259") // owner's M-Pesa number (manual deposit fallback)
+  tillNumber      String @default("") // Lipa na M-Pesa Buy Goods till shown to clients
   depositPercent  Int    @default(50) // % of price advised as deposit
 }

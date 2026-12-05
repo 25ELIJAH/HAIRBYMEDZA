@@ -6,7 +6,7 @@ import SettingsForm from "@/components/SettingsForm";
 import WorkingHoursForm from "@/components/WorkingHoursForm";
 import { prettyDate } from "@/lib/time";
 import { siteUrl } from "@/lib/paystack";
-import { providerInfo } from "@/lib/payments";
+import { onlineTill, providerInfo } from "@/lib/payments";
 
 export const dynamic = "force-dynamic";
 
@@ -96,16 +96,25 @@ export default async function AvailabilityPage() {
               {provider.name === "Paystack" ? " or card" : ""}. You can also request payment from any
               appointment.
             </p>
-            <p className="break-all text-xs text-charcoal-muted">
-              Webhook URL to set in {provider.name}: {siteUrl() || "(set NEXT_PUBLIC_SITE_URL)"}
-              {provider.name === "IntaSend" ? "/api/payments/intasend/webhook" : "/api/payments/paystack/webhook"}
-            </p>
+            {provider.name === "M-Pesa" ? (
+              <p className="text-xs text-charcoal-muted">
+                Prompts come straight from Safaricom and pay into{" "}
+                {onlineTill() ? `Till ${onlineTill()}` : "your Paybill"}. Safaricom reports each result back
+                to the site automatically.
+              </p>
+            ) : (
+              <p className="break-all text-xs text-charcoal-muted">
+                Webhook URL to set in {provider.name}: {siteUrl() || "(set NEXT_PUBLIC_SITE_URL)"}
+                {provider.name === "IntaSend" ? "/api/payments/intasend/webhook" : "/api/payments/paystack/webhook"}
+              </p>
+            )}
           </div>
         ) : (
           <p className="text-sm text-charcoal-muted">
             Not switched on yet. Clients are asked to send money to M-Pesa{" "}
-            {settings.mpesaNumber || "number"}. Add IntaSend (or Paystack) keys to the hosting
-            environment variables to switch on M-Pesa prompts (see <code>PAYMENTS_SETUP.md</code>).
+            {settings.tillNumber ? `Till ${settings.tillNumber}` : settings.mpesaNumber || "number"}. Add M-Pesa
+            Daraja (or IntaSend / Paystack) keys to the hosting environment variables to switch on M-Pesa
+            prompts (see <code>PAYMENTS_SETUP.md</code>).
           </p>
         )}
       </Setting>
@@ -122,6 +131,7 @@ export default async function AvailabilityPage() {
             location: settings.location,
             outcallFeeKes: settings.outcallFeeKes,
             mpesaNumber: settings.mpesaNumber,
+            tillNumber: settings.tillNumber,
             depositPercent: settings.depositPercent,
           }}
         />
