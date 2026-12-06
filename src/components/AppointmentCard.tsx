@@ -88,6 +88,8 @@ export default function AppointmentCard({
     CONFIRMED: { label: "Confirmed", cls: "bg-gradient-to-r from-violet-600 to-fuchsia-500 text-white shadow-sm" },
     COMPLETED: { label: "Completed", cls: "bg-gray-200/80 text-gray-700" },
     CANCELLED: { label: "Cancelled", cls: "bg-rose-100 text-rose-700" },
+    HOLD: { label: "Awaiting deposit", cls: "bg-amber-50 text-amber-800 ring-1 ring-amber-200" },
+    EXPIRED: { label: "Deposit not paid", cls: "bg-gray-100 text-gray-500" },
   };
   const PAY: Record<string, { label: string; cls: string }> = {
     PAID: { label: "Paid", cls: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200" },
@@ -97,7 +99,7 @@ export default function AppointmentCard({
   };
   const st = STATUS[appt.status] || { label: appt.status, cls: "bg-gray-100 text-gray-700" };
   const pay = PAY[appt.paymentStatus] || PAY.UNPAID;
-  const done = appt.status === "COMPLETED" || appt.status === "CANCELLED";
+  const done = appt.status === "COMPLETED" || appt.status === "CANCELLED" || appt.status === "EXPIRED";
 
   return (
     <div

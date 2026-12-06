@@ -340,7 +340,7 @@ export async function saveSettings(
     outcallFeeKes: formData.get("outcallFeeKes"),
     mpesaNumber: formData.get("mpesaNumber") ?? "",
     tillNumber: formData.get("tillNumber") ?? "",
-    depositPercent: formData.get("depositPercent") ?? 100, // full payment
+    depositPercent: formData.get("depositPercent") ?? 50, // deposit needed to book (0 = none)
   });
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message || "Please check your inputs." };

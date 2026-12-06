@@ -66,8 +66,9 @@ interface ComputeArgs {
   maxPerDay: number; // 0 = unlimited
 }
 
-// Bookings that actually hold a slot (cancelled ones free their time).
-const ACTIVE = new Set(["PENDING", "CONFIRMED", "COMPLETED"]);
+// Bookings that actually hold a slot (cancelled and expired ones free their
+// time). HOLD rows reach here only while still fresh (see occupyingFilter).
+const ACTIVE = new Set(["PENDING", "CONFIRMED", "COMPLETED", "HOLD"]);
 
 export function computeAvailability(args: ComputeArgs): AvailabilityResult {
   const {
