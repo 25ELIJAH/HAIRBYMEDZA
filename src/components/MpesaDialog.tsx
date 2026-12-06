@@ -25,6 +25,9 @@ export default function MpesaDialog({
   sendMoneyNumber,
   stkEnabled,
   onPaid,
+  amountLabel = "Paying",
+  collectManualCode = false,
+  onManualSubmitted,
 }: {
   open: boolean;
   onClose: () => void;
@@ -38,6 +41,11 @@ export default function MpesaDialog({
   sendMoneyNumber: string;
   stkEnabled: boolean;
   onPaid?: (receipt: string | null) => void;
+  /** Small label above the payee, e.g. "Deposit". */
+  amountLabel?: string;
+  /** Ask a client who paid by hand for their M-Pesa code (deposit holds). */
+  collectManualCode?: boolean;
+  onManualSubmitted?: (code: string) => void;
 }) {
   const [stage, setStage] = useState<Stage>(stkEnabled ? "enter" : "manual");
   const [phone, setPhone] = useState(defaultPhone);
@@ -45,6 +53,9 @@ export default function MpesaDialog({
   const [receipt, setReceipt] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [waitKey, setWaitKey] = useState(0);
+  const [code, setCode] = useState("");
+  const [codeState, setCodeState] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  const [codeError, setCodeError] = useState("");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeBtn = useRef<HTMLButtonElement>(null);
 
@@ -126,6 +137,29 @@ export default function MpesaDialog({
     }
   }
 
+  async function submitCode() {
+    setCodeState("sending");
+    setCodeError("");
+    try {
+      const r = await fetch("/api/bookings/manual-payment", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ appointmentId, code }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setCodeError(data.error || "Could not send the code. Please try again.");
+        setCodeState("error");
+        return;
+      }
+      setCodeState("sent");
+      onManualSubmitted?.(code.trim().toUpperCase());
+    } catch {
+      setCodeError("Network error. Please try again.");
+      setCodeState("error");
+    }
+  }
+
   async function copy(text: string) {
     try {
       await navigator.clipboard.writeText(text);
@@ -172,7 +206,7 @@ export default function MpesaDialog({
           </p>
           <div className="relative mt-5 flex items-end justify-between gap-4">
             <div className="min-w-0">
-              <p className="text-xs text-white/75">Paying</p>
+              <p className="text-xs text-white/75">{amountLabel}</p>
               <p className="truncate text-sm font-semibold">{payeeName}</p>
               <p className="text-xs tabular-nums text-white/75">{payTarget}</p>
             </div>
@@ -346,9 +380,42 @@ export default function MpesaDialog({
                   {copied ? "Copied" : "Copy"}
                 </button>
               </div>
-              <p className="mt-3 text-xs text-charcoal-muted">
-                Your booking is saved. Magdalene confirms it once your payment arrives.
-              </p>
+              {collectManualCode ? (
+                codeState === "sent" ? (
+                  <p className="mt-4 rounded-2xl bg-[#00A651]/10 px-4 py-3 text-sm font-semibold text-[#00753A]">
+                    Code received. Magdalene confirms your booking once she sees the payment.
+                  </p>
+                ) : (
+                  <div className="mt-4">
+                    <label className="block">
+                      <span className="mb-1.5 block text-sm font-medium text-charcoal">After paying, enter the M-Pesa code</span>
+                      <span className="flex gap-2">
+                        <input
+                          value={code}
+                          onChange={(e) => setCode(e.target.value.toUpperCase())}
+                          placeholder="e.g. TKL9QW2E1R"
+                          autoCapitalize="characters"
+                          maxLength={12}
+                          className="min-w-0 flex-1 rounded-2xl border-2 border-gray-200 px-3.5 py-3 font-mono text-[15px] tracking-wider text-charcoal outline-none focus:border-[#00A651] focus:ring-4 focus:ring-[#00A651]/15"
+                        />
+                        <button
+                          onClick={submitCode}
+                          disabled={code.trim().length < 8 || codeState === "sending"}
+                          className="shrink-0 rounded-2xl px-4 text-sm font-bold text-white disabled:opacity-50"
+                          style={{ background: GREEN }}
+                        >
+                          {codeState === "sending" ? "Sending…" : "Send"}
+                        </button>
+                      </span>
+                    </label>
+                    {codeState === "error" && <p className="mt-2 text-xs font-medium text-rose-600">{codeError}</p>}
+                  </div>
+                )
+              ) : (
+                <p className="mt-3 text-xs text-charcoal-muted">
+                  Your booking is saved. Magdalene confirms it once your payment arrives.
+                </p>
+              )}
               <div className={`mt-4 grid gap-2.5 ${stkEnabled ? "grid-cols-2" : "grid-cols-1"}`}>
                 {stkEnabled && (
                   <button onClick={() => setStage("enter")} className="rounded-2xl border-2 border-gray-200 py-3 text-sm font-bold text-charcoal hover:border-[#00A651]">
@@ -360,7 +427,7 @@ export default function MpesaDialog({
                   className="rounded-2xl py-3 text-sm font-bold text-white"
                   style={{ background: `linear-gradient(135deg, ${GREEN} 0%, ${GREEN_DARK} 100%)` }}
                 >
-                  I have paid
+                  {collectManualCode && codeState !== "sent" ? "Close" : "Done"}
                 </button>
               </div>
             </div>

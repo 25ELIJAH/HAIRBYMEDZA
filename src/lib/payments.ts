@@ -28,6 +28,7 @@ import {
 } from "./daraja";
 import { paystackMode } from "./paystack";
 import { normalizeKePhone } from "./phone";
+import { depositFor, getSettings } from "./booking";
 
 export type PaymentPurpose = "DEPOSIT" | "BALANCE";
 type FinalState = Exclude<PaystackState, "PENDING">;
@@ -80,7 +81,15 @@ async function loadPayable(appointmentId: string) {
   });
   if (!appt) return { error: "Booking not found." as string };
   if (appt.status === "CANCELLED") return { error: "This booking was cancelled." as string };
-  const amount = amountDue(appt);
+  if (appt.status === "EXPIRED") {
+    return { error: "This booking hold has expired. Please book again." as string };
+  }
+  // A held website booking pays its deposit; anything else pays what is owed.
+  let amount = amountDue(appt);
+  if (appt.status === "HOLD" && appt.amountPaid === 0) {
+    const settings = await getSettings();
+    amount = depositFor(appt.priceKes, settings.depositPercent) || amount;
+  }
   if (amount < 1) return { error: "This booking is already paid." };
   return { appt, amount };
 }
@@ -314,6 +323,8 @@ export async function applyPaymentResult(
       where: { id: appt.id },
       data: {
         amountPaid,
+        // The deposit is in: a held booking is now a real, confirmed booking.
+        ...(appt.status === "HOLD" || appt.status === "EXPIRED" ? { status: "CONFIRMED" } : {}),
         paymentStatus: amountPaid >= appt.priceKes ? "PAID" : "PARTIAL",
         mpesaNumber: payment.phone || appt.mpesaNumber,
         mpesaMessage: [appt.mpesaMessage, `${label} ${ref}: KES ${paid}`]

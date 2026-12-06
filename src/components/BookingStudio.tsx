@@ -62,6 +62,7 @@ export default function BookingStudio({
   mpesaNumber,
   tillNumber,
   stkEnabled,
+  depositPercent,
 }: {
   services: StudioService[];
   initialServiceId?: string;
@@ -73,6 +74,8 @@ export default function BookingStudio({
   mpesaNumber: string;
   tillNumber: string;
   stkEnabled: boolean;
+  /** % of the price paid by M-Pesa to book. 0 = no deposit needed. */
+  depositPercent: number;
 }) {
   const categories = useMemo(
     () => [
@@ -104,6 +107,7 @@ export default function BookingStudio({
   const [loc, setLoc] = useState({ estate: "", houseNumber: "", landmark: "", mapsPin: "", travelNotes: "" });
   const [company, setCompany] = useState(""); // honeypot
   const [payNow, setPayNow] = useState(true);
+  const requireDeposit = depositPercent > 0;
 
   const [avail, setAvail] = useState<AvailabilityResponse | null>(null);
   const [loadingAvail, setLoadingAvail] = useState(false);
@@ -111,8 +115,10 @@ export default function BookingStudio({
   const [findingNext, setFindingNext] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [booked, setBooked] = useState<{ id: string; amount: number } | null>(null);
+  const [booked, setBooked] = useState<{ id: string; amount: number; held: boolean; holdUntil: number } | null>(null);
   const [paid, setPaid] = useState(false);
+  const [manualCode, setManualCode] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   const [dialogOpen, setDialogOpen] = useState(false);
   // On first load, skip ahead to the first day that still has a free time.
   const autoJump = useRef(true);
@@ -120,6 +126,17 @@ export default function BookingStudio({
   const service = services.find((s) => s.id === serviceId);
   const price = service ? (serviceType === "OUTCALL" ? service.outCallPriceKes : service.priceKes) : 0;
   const payNumber = mpesaNumber || "0701508259";
+  // Same rounding as the server (lib/booking depositFor).
+  const deposit = requireDeposit ? Math.min(price, Math.ceil((price * Math.min(depositPercent, 100)) / 100)) : 0;
+
+  // Countdown while a held booking waits for its deposit.
+  useEffect(() => {
+    if (!booked?.held || paid || manualCode) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [booked, paid, manualCode]);
+  const secondsLeft = booked?.held ? Math.max(0, Math.round((booked.holdUntil - now) / 1000)) : 0;
+  const holdExpired = !!booked?.held && !paid && !manualCode && secondsLeft === 0;
 
   // Times for the chosen style and day.
   useEffect(() => {
@@ -196,7 +213,7 @@ export default function BookingStudio({
             ? "Add your address"
             : null;
 
-  async function emailOwner() {
+  async function emailOwner(paymentNote?: string) {
     const key = process.env.NEXT_PUBLIC_WEB3FORMS_KEY;
     if (!key || !service || startMin == null) return;
     const lines = [
@@ -211,7 +228,7 @@ export default function BookingStudio({
       `Phone: ${customer.phone}`,
       customer.email ? `Email: ${customer.email}` : "",
       customer.notes ? `Notes: ${customer.notes}` : "",
-      payNow ? "\nThe client is paying with M-Pesa now." : "\nThe client will pay later.",
+      paymentNote ? `\n${paymentNote}` : payNow ? "\nThe client is paying with M-Pesa now." : "\nThe client will pay later.",
       ...(serviceType === "OUTCALL"
         ? ["", `Area: ${loc.estate}`, `House: ${loc.houseNumber}`, `Landmark: ${loc.landmark}`, `Directions: ${loc.travelNotes}`, loc.mapsPin ? `Map: ${loc.mapsPin}` : ""]
         : []),
@@ -263,9 +280,17 @@ export default function BookingStudio({
         }
         return;
       }
-      await emailOwner();
-      setBooked({ id: data.appointmentId, amount: price });
-      if (payNow && data.appointmentId) setDialogOpen(true);
+      const held = !!data.held;
+      // A held booking is only announced to the owner once the deposit is in.
+      if (!held) await emailOwner();
+      setBooked({
+        id: data.appointmentId,
+        amount: held ? data.depositKes || deposit : price,
+        held,
+        holdUntil: Date.now() + (data.holdMinutes || 15) * 60_000,
+      });
+      setNow(Date.now());
+      if ((held || payNow) && data.appointmentId) setDialogOpen(true);
       if (typeof window !== "undefined" && window.innerWidth < 1024) {
         document.getElementById("appointment-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
       }
@@ -483,9 +508,26 @@ export default function BookingStudio({
                   <span className="text-sm text-charcoal-muted">Total</span>
                   <span className="text-lg font-semibold tabular-nums text-charcoal">{formatKes(price)}</span>
                 </div>
+                {requireDeposit && (
+                  <div className="mt-3 space-y-1.5 border-t border-violet-200/60 pt-3 text-sm">
+                    <div className="flex items-center justify-between">
+                      <span className="font-medium text-[#00753A]">Deposit to book ({depositPercent}%)</span>
+                      <span className="font-semibold tabular-nums text-[#00753A]">{formatKes(deposit)}</span>
+                    </div>
+                    <div className="flex items-center justify-between text-charcoal-muted">
+                      <span>Balance at your appointment</span>
+                      <span className="tabular-nums">{formatKes(price - deposit)}</span>
+                    </div>
+                  </div>
+                )}
               </div>
 
-              {/* Pay now or later */}
+              {/* Pay now or later (only when no deposit is required) */}
+              {requireDeposit ? (
+                <p className="mt-4 rounded-2xl bg-[#00A651]/[0.07] px-4 py-3 text-xs leading-relaxed text-[#00552a]">
+                  Your slot is confirmed once the {formatKes(deposit)} deposit is paid with M-PESA.
+                </p>
+              ) : (
               <div className="mt-4 grid grid-cols-2 gap-2">
                 {[
                   { v: true, t: "Pay now", d: "Lipa na M-PESA" },
@@ -508,6 +550,7 @@ export default function BookingStudio({
                   </button>
                 ))}
               </div>
+              )}
 
               {error && <p className="mt-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
 
@@ -516,7 +559,15 @@ export default function BookingStudio({
                 disabled={!!missing || submitting}
                 className="btn-brand mt-5 w-full !rounded-2xl !py-3.5 text-[15px] disabled:!from-violet-100 disabled:!to-violet-100 disabled:!text-violet-900/60 disabled:!shadow-none disabled:!opacity-100"
               >
-                {submitting ? "Booking…" : missing ? missing : payNow ? `Book & pay ${formatKes(price)}` : "Book now"}
+                {submitting
+                  ? "Booking…"
+                  : missing
+                    ? missing
+                    : requireDeposit
+                      ? `Book & pay ${formatKes(deposit)} deposit`
+                      : payNow
+                        ? `Book & pay ${formatKes(price)}`
+                        : "Book now"}
               </button>
               <p className="mt-3 text-center text-xs text-charcoal-muted">
                 {location ? `${salonName} · ${location}` : salonName}
@@ -524,28 +575,81 @@ export default function BookingStudio({
             </>
           ) : (
             <div className="animate-pop-in text-center">
-              <svg viewBox="0 0 80 80" className="mx-auto h-16 w-16" aria-hidden>
-                <circle cx="40" cy="40" r="36" fill="#7c3aed" opacity="0.12" />
-                <circle cx="40" cy="40" r="28" fill="#7c3aed" />
-                <path d="M27 41 l9 9 l17 -19" fill="none" stroke="white" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" className="animate-draw" style={{ ["--len" as string]: 50, ["--dur" as string]: "0.6s" }} />
-              </svg>
-              <h2 className="mt-3 font-display text-[1.6rem] font-medium text-charcoal">You&apos;re booked</h2>
-              <p className="mt-1 text-sm text-charcoal-muted">We&apos;ll confirm on WhatsApp.</p>
+              {booked.held && !paid && !manualCode ? (
+                holdExpired ? (
+                  <>
+                    <p className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-rose-50 text-xl font-bold text-rose-600">!</p>
+                    <h2 className="mt-3 font-display text-[1.6rem] font-medium text-charcoal">Hold expired</h2>
+                    <p className="mt-1 text-sm text-charcoal-muted">
+                      The deposit wasn&apos;t paid in time, so the slot was released. If you paid, send us the M-Pesa code on WhatsApp.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-amber-50 font-mono text-lg font-bold tabular-nums text-amber-700">
+                      {String(Math.floor(secondsLeft / 60)).padStart(2, "0")}:{String(secondsLeft % 60).padStart(2, "0")}
+                    </p>
+                    <h2 className="mt-3 font-display text-[1.6rem] font-medium text-charcoal">Slot held for you</h2>
+                    <p className="mt-1 text-sm text-charcoal-muted">
+                      Pay the {formatKes(booked.amount)} deposit to confirm. Unpaid holds are released when the timer ends.
+                    </p>
+                  </>
+                )
+              ) : (
+                <>
+                  <svg viewBox="0 0 80 80" className="mx-auto h-16 w-16" aria-hidden>
+                    <circle cx="40" cy="40" r="36" fill="#7c3aed" opacity="0.12" />
+                    <circle cx="40" cy="40" r="28" fill="#7c3aed" />
+                    <path d="M27 41 l9 9 l17 -19" fill="none" stroke="white" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" className="animate-draw" style={{ ["--len" as string]: 50, ["--dur" as string]: "0.6s" }} />
+                  </svg>
+                  <h2 className="mt-3 font-display text-[1.6rem] font-medium text-charcoal">
+                    {manualCode && !paid ? "Thank you" : "You're booked"}
+                  </h2>
+                  <p className="mt-1 text-sm text-charcoal-muted">
+                    {manualCode && !paid
+                      ? "We'll confirm on WhatsApp once we see your payment."
+                      : booked.held
+                        ? "Deposit received. See you soon!"
+                        : "We'll confirm on WhatsApp."}
+                  </p>
+                </>
+              )}
+
               <dl className="mt-5 space-y-2 rounded-2xl bg-violet-50/70 p-4 text-left text-sm">
                 <div className="flex justify-between gap-3"><dt className="text-charcoal-muted">Style</dt><dd className="font-medium text-charcoal">{service?.name}</dd></div>
                 <div className="flex justify-between gap-3"><dt className="text-charcoal-muted">When</dt><dd className="font-medium text-charcoal">{startMin != null && `${shortDate(date)} · ${minutesToLabel(startMin)}`}</dd></div>
                 <div className="flex justify-between gap-3"><dt className="text-charcoal-muted">Where</dt><dd className="font-medium text-charcoal">{serviceType === "OUTCALL" ? "Home visit" : "Studio"}</dd></div>
-                <div className="flex justify-between gap-3"><dt className="text-charcoal-muted">Total</dt><dd className="font-semibold tabular-nums text-charcoal">{formatKes(booked.amount)}</dd></div>
+                <div className="flex justify-between gap-3"><dt className="text-charcoal-muted">Total</dt><dd className="font-semibold tabular-nums text-charcoal">{formatKes(price)}</dd></div>
+                {booked.held && (
+                  <>
+                    <div className="flex justify-between gap-3"><dt className="text-[#00753A]">Deposit</dt><dd className="font-semibold tabular-nums text-[#00753A]">{formatKes(booked.amount)}{paid ? " · paid" : manualCode ? " · code sent" : ""}</dd></div>
+                    <div className="flex justify-between gap-3"><dt className="text-charcoal-muted">Balance at appointment</dt><dd className="tabular-nums text-charcoal">{formatKes(price - booked.amount)}</dd></div>
+                  </>
+                )}
               </dl>
+
               {paid ? (
                 <p className="mt-4 rounded-2xl bg-[#00A651]/10 px-4 py-3 text-sm font-semibold text-[#00753A]">Paid with M-PESA. Thank you!</p>
+              ) : manualCode ? (
+                <p className="mt-4 rounded-2xl bg-[#00A651]/10 px-4 py-3 text-sm font-semibold text-[#00753A]">M-Pesa code {manualCode} sent.</p>
+              ) : holdExpired ? (
+                <button
+                  onClick={() => {
+                    setBooked(null);
+                    setStartMin(null);
+                    setDialogOpen(false);
+                  }}
+                  className="btn-brand mt-4 w-full !rounded-2xl !py-3.5 text-[15px]"
+                >
+                  Book again
+                </button>
               ) : (
                 <button
                   onClick={() => setDialogOpen(true)}
                   className="mt-4 w-full rounded-2xl py-3.5 text-[15px] font-bold text-white shadow-[0_12px_24px_-12px_rgba(0,166,81,0.9)]"
                   style={{ background: "linear-gradient(135deg, #00A651 0%, #00753A 100%)" }}
                 >
-                  Pay {formatKes(booked.amount)} with M-PESA
+                  Pay {formatKes(booked.amount)} {booked.held ? "deposit " : ""}with M-PESA
                 </button>
               )}
               <div className="mt-4 flex justify-center gap-4 text-sm">
@@ -559,18 +663,27 @@ export default function BookingStudio({
         </div>
       </div>
 
-      {booked && (
+      {booked && !holdExpired && (
         <MpesaDialog
           open={dialogOpen}
           onClose={() => setDialogOpen(false)}
           appointmentId={booked.id}
           amount={booked.amount}
+          amountLabel={booked.held ? "Deposit to" : "Paying"}
           defaultPhone={customer.phone}
           payeeName={salonName}
           till={tillNumber}
           sendMoneyNumber={payNumber}
           stkEnabled={stkEnabled}
-          onPaid={() => setPaid(true)}
+          collectManualCode={booked.held}
+          onPaid={(receipt) => {
+            setPaid(true);
+            if (booked.held) void emailOwner(`Deposit of ${formatKes(booked.amount)} paid with M-Pesa${receipt ? ` (${receipt})` : ""}. Booking confirmed.`);
+          }}
+          onManualSubmitted={(c) => {
+            setManualCode(c);
+            void emailOwner(`Client says they paid the ${formatKes(booked.amount)} deposit by Buy Goods. M-Pesa code: ${c}. Please check your till, then confirm the booking in your admin.`);
+          }}
         />
       )}
     </div>

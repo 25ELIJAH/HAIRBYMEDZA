@@ -61,6 +61,21 @@ export default function SettingsForm({ settings }: { settings: SettingsValues })
         <input name="mpesaNumber" defaultValue={settings.mpesaNumber} className="input" placeholder="07XX XXX XXX" />
       </label>
       <label className="block">
+        <span className="label">Deposit to book (%)</span>
+        <input
+          name="depositPercent"
+          type="number"
+          min={0}
+          max={100}
+          step={5}
+          defaultValue={settings.depositPercent}
+          className="input"
+        />
+        <span className="mt-1 block text-xs text-charcoal-muted">
+          Clients pay this share by M-Pesa before the booking counts. 0 = no deposit.
+        </span>
+      </label>
+      <label className="block">
         <span className="label">M-Pesa Till number (Buy Goods)</span>
         <input
           name="tillNumber"

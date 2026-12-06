@@ -61,7 +61,7 @@ export default async function BookPage({
               <span className="bg-gradient-to-r from-violet-700 to-fuchsia-600 bg-clip-text text-transparent">the easy way.</span>
             </h1>
             <p className="mt-4 max-w-md text-[15px] text-charcoal-soft">
-              Pick a style and a time, then pay with M-PESA. Studio or home visits in Nairobi.
+              Pick a style and a time, then secure it with an M-PESA deposit. Studio or home visits in Nairobi.
             </p>
             <div className="mt-8 flex flex-wrap gap-x-8 gap-y-3 text-sm">
               {[
@@ -100,6 +100,7 @@ export default async function BookPage({
           mpesaNumber={settings.mpesaNumber}
           tillNumber={till}
           stkEnabled={paymentsEnabled()}
+          depositPercent={settings.depositPercent}
         />
       </main>
     </div>

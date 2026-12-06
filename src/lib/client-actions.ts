@@ -10,7 +10,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "./prisma";
 import { requireAdmin } from "./auth";
-import { findOrCreateCustomer } from "./booking";
+import { findOrCreateCustomer, occupyingFilter } from "./booking";
 import { overlaps } from "./availability";
 import { startMpesaPayment } from "./payments";
 import { customerPhoneKey, formatPhone, normalizeKePhone } from "./phone";
@@ -61,7 +61,7 @@ async function createAdminBooking(
 
   if (!v.allowOverlap && v.status !== "CANCELLED") {
     const sameDay = await prisma.appointment.findMany({
-      where: { date: v.date, status: { in: ["PENDING", "CONFIRMED", "COMPLETED"] } },
+      where: { date: v.date, ...occupyingFilter() },
       select: { startMin: true, endMin: true, bufferMin: true },
     });
     const clash = sameDay.some((b) =>

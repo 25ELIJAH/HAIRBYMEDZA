@@ -10,6 +10,43 @@ import {
 import { customerPhoneKey, phoneVariants } from "./phone";
 import { dayOfWeek, nowMinutesForDate, todayStr } from "./time";
 
+// ── Deposit holds ─────────────────────────────────────────────────────────
+// A website booking only counts once its deposit is paid. Until then it is a
+// HOLD: it keeps the slot for the client while they pay (clients are told 15
+// minutes; a little extra covers slow M-Pesa replies), then becomes EXPIRED and
+// the time is free again. A paid deposit turns the hold into CONFIRMED.
+export const HOLD_MINUTES = 20;
+export const HOLD_MINUTES_SHOWN = 15;
+export const ACTIVE_STATUSES = ["PENDING", "CONFIRMED", "COMPLETED"];
+
+/** Prisma filter for bookings that occupy their time: active ones and fresh holds. */
+export function occupyingFilter() {
+  return {
+    OR: [
+      { status: { in: ACTIVE_STATUSES } },
+      { status: "HOLD", createdAt: { gt: new Date(Date.now() - HOLD_MINUTES * 60_000) } },
+    ],
+  };
+}
+
+/** Marks holds nobody paid for as expired, freeing their slots. */
+export async function releaseExpiredHolds(): Promise<void> {
+  try {
+    await prisma.appointment.updateMany({
+      where: { status: "HOLD", createdAt: { lte: new Date(Date.now() - HOLD_MINUTES * 60_000) } },
+      data: { status: "EXPIRED" },
+    });
+  } catch (e) {
+    console.error("releaseExpiredHolds failed", e);
+  }
+}
+
+/** Deposit for a price at the salon's deposit percentage (rounded up to whole shillings). */
+export function depositFor(priceKes: number, percent: number): number {
+  if (percent <= 0) return 0;
+  return Math.min(priceKes, Math.ceil((priceKes * Math.min(percent, 100)) / 100));
+}
+
 export async function getSettings() {
   const s = await prisma.settings.findUnique({ where: { id: 1 } });
   // Fallback before the database is seeded. Personal details come from env,
@@ -27,7 +64,7 @@ export async function getSettings() {
       theme: "purple",
       mpesaNumber: process.env.MPESA_NUMBER || "0701508259",
       tillNumber: process.env.MPESA_TILL_NUMBER || "",
-      depositPercent: 100,
+      depositPercent: 50,
     }
   );
 }
@@ -64,11 +101,12 @@ export async function getAvailability(
   }
 
   const dow = dayOfWeek(dateStr);
+  await releaseExpiredHolds();
   const [wh, blocked, appts] = await Promise.all([
     prisma.workingHours.findUnique({ where: { dayOfWeek: dow } }),
     prisma.blockedDate.findUnique({ where: { date: dateStr } }),
     prisma.appointment.findMany({
-      where: { date: dateStr, status: { in: ["PENDING", "CONFIRMED", "COMPLETED"] } },
+      where: { date: dateStr, ...occupyingFilter() },
       select: { startMin: true, endMin: true, bufferMin: true, status: true },
     }),
   ]);
@@ -112,6 +150,8 @@ export interface CreateBookingInput {
     travelNotes?: string;
   };
   notes?: string;
+  /** Website bookings that must pay a deposit start as a HOLD. */
+  requireDeposit?: boolean;
   deposit?: {
     mpesaNumber?: string;
     mpesaMessage?: string;
@@ -159,10 +199,11 @@ export async function createBooking(
   )
     return { ok: false, error: "That time overlaps the lunch break." };
 
+  await releaseExpiredHolds();
   try {
     return await prisma.$transaction(async (tx) => {
       const sameDay = await tx.appointment.findMany({
-        where: { date: input.date, status: { in: ["PENDING", "CONFIRMED", "COMPLETED"] } },
+        where: { date: input.date, ...occupyingFilter() },
         select: { startMin: true, endMin: true, bufferMin: true },
       });
       const clash = sameDay.some((b) =>
@@ -183,7 +224,7 @@ export async function createBooking(
           endMin,
           bufferMin: service.bufferMin,
           serviceType: input.serviceType,
-          status: "PENDING",
+          status: input.requireDeposit ? "HOLD" : "PENDING",
           paymentStatus: (input.deposit?.amountPaid || 0) > 0 ? "PARTIAL" : "UNPAID",
           // Out-call costs more than in-call. Price is decided here on the
           // server so the client can never set it.
